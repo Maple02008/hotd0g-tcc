@@ -1,0 +1,87 @@
+name: build-ipa
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 显示工具链
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate --spec project.yml
+
+      - name: 编译（arm64 / 不签名）
+        run: |
+          set -o pipefail
+          mkdir -p out
+          xcodebuild \
+            -project Hotd0gTCC.xcodeproj \
+            -target Hotd0gTCC \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$GITHUB_WORKSPACE/out/build" \
+            OBJROOT="$GITHUB_WORKSPACE/out/obj" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 \
+            2>&1 | tee out/xcodebuild.log | tail -n 60
+
+      - name: 组装未签名 IPA
+        run: |
+          set -e
+          APP="out/build/Release-iphoneos/Hotd0gTCC.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          lipo -info "$APP/Hotd0gTCC"
+          rm -rf out/pkg && mkdir -p out/pkg/Payload
+          cp -R "$APP" out/pkg/Payload/
+          ( cd out/pkg && zip -qry ../Hotd0gTCC-unsigned.ipa Payload )
+          ls -lh out/*.ipa
+
+      - name: ldid 签名（TrollStore 变体）
+        continue-on-error: true
+        run: |
+          set -e
+          case "$(uname -m)" in
+            arm64) ASSET=ldid_macosx_arm64 ;;
+            *)     ASSET=ldid_macosx_x86_64 ;;
+          esac
+          curl -fsSL -o out/ldid \
+            "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/$ASSET"
+          chmod +x out/ldid
+          rm -rf out/pkg2 && mkdir -p out/pkg2
+          cp -R out/pkg/Payload out/pkg2/Payload
+          out/ldid -S"$GITHUB_WORKSPACE/Support/Hotd0gTCC.entitlements" \
+            out/pkg2/Payload/Hotd0gTCC.app/Hotd0gTCC
+          ( cd out/pkg2 && zip -qry ../Hotd0gTCC-trollstore.ipa Payload )
+          ls -lh out/*.ipa
+
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: out/xcodebuild.log
+          if-no-files-found: ignore
+
+      - name: 上传 IPA
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hotd0gTCC-ipa
+          path: out/*.ipa
+          if-no-files-found: ignore
