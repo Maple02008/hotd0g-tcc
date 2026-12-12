@@ -162,9 +162,16 @@ static NSString *TCValueForColumn(NSString *column, NSString *service,
 }
 
 + (NSDictionary *)diagnostics {
-    [self prepare];
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     out[@"path"] = kTCCDbPath;
+    out[@"entitlements"] = hd_self_entitlements() ?: @{};
+    out[@"probeDir"] = hd_probe_path(kTCCDirPath);
+    out[@"probeDb"] = hd_probe_path(kTCCDbPath);
+    out[@"probeContainers"] = hd_probe_path(@"/private/var/mobile/Containers/Data/Application");
+    out[@"probeMedia"] = hd_probe_path(@"/private/var/mobile/Media");
+
+    NSDictionary *p = [self prepare];
+    out[@"prepare"] = p ?: @{};
     out[@"status"] = hd_status(kTCCDbPath) ?: @{};
 
     int rc = 0;
@@ -172,6 +179,7 @@ static NSString *TCValueForColumn(NSString *column, NSString *service,
     if (!h) {
         out[@"ok"] = @NO;
         out[@"error"] = [NSString stringWithFormat:@"open rc=%d", rc];
+        [HDLog log:@"[tcc] 诊断：打不开库 rc=%d；DB 探针=%@", rc, out[@"probeDb"]];
         return out;
     }
     out[@"ok"] = @YES;
