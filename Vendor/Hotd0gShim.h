@@ -42,4 +42,8 @@ NSDictionary *hd_identity(void);
 NSDictionary *hd_fid_grant(NSString *path);     // LocalStorage route, fid=<inode>
 NSDictionary *hd_photos_grant(NSString *path);  // PhotosFileProvider route, relative traversal
 
+// 直接用调用方给定的 relative item 走 Photos/LinkServices 解析，expectedPath 只用于比对回包 URL。
+// item 形如 "../../../../../Library/TCC"，用来手工试探穿越层数。
+NSDictionary *hd_photos_item(NSString *item, NSString *expectedPath);
+
 #endif /* Hotd0gShim_h */
