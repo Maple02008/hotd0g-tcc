@@ -1,0 +1,8 @@
+build/
+out/
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+*.xcuserdatad/
+.audit-snapshot-*/
+.DS_Store
