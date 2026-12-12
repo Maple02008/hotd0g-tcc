@@ -418,41 +418,58 @@ typedef NS_ENUM(NSInteger, HDSection) {
     }
 
     __weak typeof(self) weakSelf = self;
+    __block NSUInteger okCount = 0, failCount = 0;
+    __block NSString *firstError = nil;
     [self runBusy:^{
         [HDTCC prepare];
         [HDTCC backup];
         for (NSString *svc in on) {
             NSDictionary *r = [HDTCC setService:svc client:client allowed:YES];
-            [HDLog log:@"[apply] %@ %@ allow=%d", client, svc, [r[@"ok"] boolValue]];
+            BOOL ok = [r[@"ok"] boolValue];
+            if (ok) okCount++; else { failCount++; if (!firstError) firstError = [r description]; }
+            [HDLog log:@"[apply] %@ %@ allow=%d %@", client, svc, ok, ok ? @"" : r];
         }
         for (NSString *svc in off) {
             NSDictionary *r = [HDTCC setService:svc client:client allowed:NO];
-            [HDLog log:@"[apply] %@ %@ deny=%d", client, svc, [r[@"ok"] boolValue]];
+            BOOL ok = [r[@"ok"] boolValue];
+            if (ok) okCount++; else { failCount++; if (!firstError) firstError = [r description]; }
+            [HDLog log:@"[apply] %@ %@ deny=%d %@", client, svc, ok, ok ? @"" : r];
         }
     } then:^{
-        [weakSelf toast:[NSString stringWithFormat:@"已写入 %lu 条（允许 %lu / 拒绝 %lu），重启 SpringBoard 生效",
-                         (unsigned long)(on.count + off.count), (unsigned long)on.count,
-                         (unsigned long)off.count]];
+        if (![HDTCC writeAvailable]) {
+            [weakSelf toast:@"TCC.db 不可写（0 条落库）：先看『诊断』里的 probeDb / entitlements"];
+        } else if (failCount > 0) {
+            [weakSelf toast:[NSString stringWithFormat:@"写入 %lu 成功 / %lu 失败，重启 SpringBoard 生效",
+                             (unsigned long)okCount, (unsigned long)failCount]];
+        } else {
+            [weakSelf toast:[NSString stringWithFormat:@"已写入 %lu 条（允许 %lu / 拒绝 %lu），重启 SpringBoard 生效",
+                             (unsigned long)okCount, (unsigned long)on.count,
+                             (unsigned long)off.count]];
+        }
     }];
 }
 
 - (void)backupTCC {
     __weak typeof(self) weakSelf = self;
+    __block NSDictionary *res = nil;
     [self runBusy:^{
-        NSDictionary *r = [HDTCC backup];
-        [HDLog log:@"[backup] %@", r];
+        res = [HDTCC backup];
+        [HDLog log:@"[backup] %@", res];
     } then:^{
-        [weakSelf toast:@"TCC.db 已备份到 App 的 Documents/HDTCCBackups"];
+        if ([res[@"ok"] boolValue]) [weakSelf toast:@"TCC.db 已备份到 App 的 Documents/HDTCCBackups"];
+        else [weakSelf toast:[NSString stringWithFormat:@"备份失败：%@", res[@"error"] ?: res]];
     }];
 }
 
 - (void)restoreTCC {
     __weak typeof(self) weakSelf = self;
+    __block NSDictionary *res = nil;
     [self runBusy:^{
-        NSDictionary *r = [HDTCC restore];
-        [HDLog log:@"[restore] %@", r];
+        res = [HDTCC restore];
+        [HDLog log:@"[restore] %@", res];
     } then:^{
-        [weakSelf toast:@"已用最近一次备份覆盖 TCC.db，重启 SpringBoard 生效"];
+        if ([res[@"ok"] boolValue]) [weakSelf toast:@"已用最近一次备份覆盖 TCC.db，重启 SpringBoard 生效"];
+        else [weakSelf toast:[NSString stringWithFormat:@"还原失败：%@", res[@"error"] ?: res]];
     }];
 }
 
@@ -466,32 +483,50 @@ typedef NS_ENUM(NSInteger, HDSection) {
         return;
     }
     __weak typeof(self) weakSelf = self;
+    __block NSDictionary *hideRes = nil;
+    __block NSDictionary *respringRes = nil;
     [self runBusy:^{
-        NSDictionary *r = [HDStatusBar hideKeywords:kws];
-        [HDLog log:@"[statusbar] hide=%@", r[@"ok"]];
-        if ([r[@"ok"] boolValue]) [HDStatusBar respring];
+        hideRes = [HDStatusBar hideKeywords:kws];
+        [HDLog log:@"[statusbar] hide=%@", hideRes];
+        if ([hideRes[@"ok"] boolValue]) respringRes = [HDStatusBar respring];
     } then:^{
-        [weakSelf toast:@"图标已替换为透明图，SpringBoard 正在重启"];
+        if (![hideRes[@"ok"] boolValue]) {
+            [weakSelf toast:[NSString stringWithFormat:@"没找到可替换的状态栏 PNG：%@", hideRes[@"error"] ?: @"见日志"]];
+        } else if ([respringRes[@"ok"] boolValue]) {
+            [weakSelf toast:@"图标已替换为透明图，正在重启 SpringBoard"];
+        } else {
+            [weakSelf toast:@"图标已替换，但自动 respring 失败——用 TrollStore 里的 Respring 或手动重启桌面"];
+        }
     }];
 }
 
 - (void)restoreStatusBar {
     __weak typeof(self) weakSelf = self;
+    __block NSDictionary *restoreRes = nil;
+    __block NSDictionary *respringRes = nil;
     [self runBusy:^{
-        NSDictionary *r = [HDStatusBar restoreAll];
-        [HDLog log:@"[statusbar] restore=%@", r];
-        if ([r[@"ok"] boolValue]) [HDStatusBar respring];
+        restoreRes = [HDStatusBar restoreAll];
+        [HDLog log:@"[statusbar] restore=%@", restoreRes];
+        if ([restoreRes[@"ok"] boolValue]) respringRes = [HDStatusBar respring];
     } then:^{
-        [weakSelf toast:@"图标已还原，SpringBoard 正在重启"];
+        if (![restoreRes[@"ok"] boolValue]) {
+            [weakSelf toast:[NSString stringWithFormat:@"还原失败：%@", restoreRes[@"error"] ?: @"见日志"]];
+        } else if ([respringRes[@"ok"] boolValue]) {
+            [weakSelf toast:@"图标已还原，正在重启 SpringBoard"];
+        } else {
+            [weakSelf toast:@"图标已还原，但自动 respring 失败——手动重启桌面"];
+        }
     }];
 }
 
 - (void)respring {
     __weak typeof(self) weakSelf = self;
+    __block NSDictionary *res = nil;
     [self runBusy:^{
-        [HDStatusBar respring];
+        res = [HDStatusBar respring];
     } then:^{
-        [weakSelf toast:@"SpringBoard 重启中…"];
+        if ([res[@"ok"] boolValue]) [weakSelf toast:@"SpringBoard 重启中…"];
+        else [weakSelf toast:@"respring 被拒：用 TrollStore 的 Respring 按钮（日志里有每次尝试的 rc）"];
     }];
 }
 
