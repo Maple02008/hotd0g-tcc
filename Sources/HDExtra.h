@@ -24,8 +24,19 @@ NSDictionary *hd_unlink(NSString *path);
 /// 返回 {path, ok, readable, writable, fid:{}, photos:{}}
 NSDictionary *hd_grant_rw(NSString *path);
 
-/// 重启桌面。返回 {ok, method, rc?, pid?}
+/// 重启桌面。返回 {ok, method, rc?, pid?, tried?}
 NSDictionary *hd_respring(void);
+
+/// 本进程实际生效的 entitlement（SecTask 读自身代码签名）：
+/// {platform-application, com.apple.private.security.no-container, get-task-allow, ...}
+NSDictionary *hd_self_entitlements(void);
+
+/// 直接问内核沙箱：0 = 允许，1 = 拒绝，其它 = 没问成。op 用 "file-read-data" / "file-write-data" /
+/// "file-read-metadata" / "file-write-unlink"。
+int hd_sandbox_check(NSString *path, const char *op);
+
+/// 单路径全量探针：stat errno / access R,W / 沙箱四种操作判定 / 目录条目数。
+NSDictionary *hd_probe_path(NSString *path);
 
 /// 扫描 /private/var/mobile/Containers/Data/Application 得到已安装 App 的 bundle id。
 NSArray<NSDictionary *> *hd_installed_apps(void);
