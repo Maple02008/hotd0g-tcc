@@ -1304,7 +1304,7 @@ static NSDictionary *ClimbGrant(NSData *carrier, NSString *blob, NSString *relat
         BOOL opened = [row[@"afterOpenError"] intValue] == 0;
         L(@"photos climb n=%d item=%@ -> url=%@ scope=%luB class=%@ afterOpen=%@",
           n, item, row[@"url"], (unsigned long)[row[@"tokenBytes"] unsignedIntegerValue],
-          row[@"tokenClass"], opened ? @"0" : @(row[@"afterOpenError"]));
+          row[@"tokenClass"], opened ? @"0" : [row[@"afterOpenError"] description]);
         row[@"item"] = item;
         row[@"climb"] = @(n);
         row[@"ok"] = @([row[@"state"] isEqualToString:@"wrapper"] && urlMatches && opened);
