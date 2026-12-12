@@ -372,7 +372,7 @@ NSDictionary *hd_probe_path(NSString *path) {
     out[@"statErrno"] = @(s == 0 ? 0 : errno);
     if (s == 0) {
         out[@"isDir"] = @(S_ISDIR(st.st_mode));
-        out[@"mode"] = @([NSString stringWithFormat:@"%o", st.st_mode & 07777]);
+        out[@"mode"] = [NSString stringWithFormat:@"%o", st.st_mode & 07777];
         out[@"uid"] = @(st.st_uid);
         out[@"size"] = @((unsigned long long)st.st_size);
     }
